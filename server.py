@@ -26,6 +26,7 @@ except ImportError:
     raise SystemExit("psutil が見つかりません。`pip install psutil` を実行してから起動してください。")
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+PAGES_ORIGIN = "https://yosuke1512.github.io"   # GitHub Pages 版のオリジン (既定でここからの接続を許可する)
 PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -489,6 +490,7 @@ def proc_detail(pid):
 class Handler(BaseHTTPRequestHandler):
     server_version = "WSLTopology/1.0"
     collector = None
+    allow_origins = set()
 
     def log_message(self, fmt, *args):
         pass
@@ -497,16 +499,22 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/":
             return self._file("index.html")
-        if url.path.startswith("/static/"):
-            return self._file(url.path[len("/static/"):])
         if url.path == "/events":
             return self._events()
         if url.path == "/api/proc":
             return self._proc(parse_qs(url.query).get("pid", [""])[0])
-        self.send_error(404)
+        self._file(url.path.lstrip("/"))
+
+    def _cors(self):
+        """許可したオリジン (GitHub Pages 版など) のページにだけ、レスポンスの読み取りを許す。"""
+        origin = self.headers.get("Origin")
+        if origin in self.allow_origins:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
 
     def _send(self, status, body, ctype):
         self.send_response(status)
+        self._cors()
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -534,6 +542,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _events(self):
         self.send_response(200)
+        self._cors()
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
@@ -573,10 +582,13 @@ def main():
     ap.add_argument("--port", type=int, default=8765, help="ポート番号 (既定: 8765)")
     ap.add_argument("--interval", type=float, default=1.0, help="更新間隔 (秒、既定: 1.0)")
     ap.add_argument("--open", action="store_true", help="起動後に Windows のブラウザで開く")
+    ap.add_argument("--allow-origin", action="append", metavar="ORIGIN",
+                    help=f"このオリジンのページからの接続を許可する (複数指定可、既定: {PAGES_ORIGIN})")
     args = ap.parse_args()
 
     gpu = GpuMonitor(args.interval)
     Handler.collector = Collector(args.interval, gpu)
+    Handler.allow_origins = set(args.allow_origin or [PAGES_ORIGIN])
     try:
         server = ThreadingHTTPServer((args.host, args.port), Handler)
     except OSError as exc:

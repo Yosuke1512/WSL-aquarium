@@ -14,6 +14,16 @@ python3 server.py --port 9000 --interval 0.5
 
 必要なもの: Python 3.8+ と `psutil`（`pip install psutil`）。GPU は `nvidia-smi` があれば自動で表示。
 
+## GitHub Pages 版
+
+https://yosuke1512.github.io/WSL-aquarium/
+
+- 開くと、まず手元の `http://localhost:8765` で動いている `server.py` に接続を試みる。繋がればその WSL の実データを表示する
+  （Chrome / Edge では「ローカル ネットワーク上のデバイスへのアクセス」の許可を求められる）
+- 繋がらなければ架空のマシンのデモデータで動く。デモ中も裏で再接続を試み、`server.py` を起動すると実データに切り替わる
+- `?demo` で常にデモ、`?server=http://localhost:9000` で接続先を変更
+- `main` の `static/` が更新されると `.github/workflows/pages.yml` が自動でデプロイする
+
 ## 見方・操作
 
 - プロセス → CPU の線は、そのプロセスが最後に実行されたコアの行に刺さる（太さ・速さ = CPU 使用率）
@@ -25,7 +35,9 @@ python3 server.py --port 9000 --interval 0.5
 ## 構成
 
 - `server.py` — psutil と `nvidia-smi dmon` で 1 秒ごとに集計し、Server-Sent Events で配信。`/api/proc?pid=` でプロセス詳細
-- `static/` — 依存ライブラリなしの HTML / CSS / JS（SVG で線、HTML でノード）
+- `static/` — 依存ライブラリなしの HTML / CSS / JS（SVG で線、HTML でノード）。`demo.js` はサーバーに繋がらないときのデモデータ
 
 既定では `127.0.0.1` でのみ待ち受ける（WSL2 の localhost 転送で Windows 側から見える）。
 `--host 0.0.0.0` にするとプロセス一覧やコマンドラインが LAN から見えるので注意。
+他のサイトのページからは読み取れないが、`https://yosuke1512.github.io` のページ（Pages 版）にだけは CORS で読み取りを許可している。
+許可するオリジンは `--allow-origin` で変えられる（複数指定可）。

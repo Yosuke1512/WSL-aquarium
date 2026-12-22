@@ -148,6 +148,7 @@ body {
 .live[data-state="live"] .live-ico { background: var(--good); animation: pulse 2s ease-in-out infinite; }
 .live[data-state="paused"] .live-ico { background: var(--warn); border-radius: 2px; }
 .live[data-state="down"] .live-ico { background: var(--crit); border-radius: 2px; transform: rotate(45deg); }
+.live[data-state="demo"] .live-ico { background: var(--c-cpu); animation: pulse 2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
 /* ===== レイアウト ===== */
@@ -439,6 +440,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .live[data-state="live"] .live-ico { animation: none; }
+  .live[data-state="live"] .live-ico, .live[data-state="demo"] .live-ico { animation: none; }
   .bar > i, .seg, .node, .link .lane { transition: none; }
 }

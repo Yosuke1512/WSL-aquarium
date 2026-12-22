@@ -16,6 +16,11 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const MB = 1024 * 1024;
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// server.py から開いたときは同じオリジン、GitHub Pages など https で開いたときは手元の server.py に繋ぐ。
+// ?server=http://localhost:9000 で接続先を変え、?demo で常にデモデータを表示する
+const PARAMS = new URLSearchParams(location.search);
+const SERVER = (PARAMS.get('server') ?? (location.protocol === 'http:' ? '' : 'http://localhost:8765')).replace(/\/+$/, '');
+
 /* ---------- ユーティリティ ---------- */
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -192,6 +197,8 @@ const S = {
   hoverCore: null,
   layout: loadJSON(LAYOUT_KEY, {}),
   dirty: true,
+  demo: null,               // server.py に繋がらない間のデモデータ生成器 (demo.js)
+  demoTimer: null,
 };
 
 const stage = $('#stage');
@@ -1451,8 +1458,10 @@ function renderProcDetail(box, pid) {
   if (Date.now() - P.lastFetch > 3000) {
     P.lastFetch = Date.now();
     const id = `proc:${pid}`;
-    fetch(`/api/proc?pid=${pid}`)
-      .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    const req = S.demo
+      ? Promise.resolve(S.demo.detail(pid)).then(d => d ?? Promise.reject(new Error('404')))
+      : fetch(`${SERVER}/api/proc?pid=${pid}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+    req
       .then(d => { if (P.id === id) { P.detail = d; drawProcDetail(box); } })
       .catch(() => { if (P.id === id) { P.detail = { gone: true }; drawProcDetail(box); } });
   }
@@ -1511,20 +1520,20 @@ function drawProcDetail(box) {
 
 /* ---------- ヘッダー・接続 ---------- */
 
-const LIVE_TEXT = { wait: '接続中…', live: 'ライブ', paused: '一時停止中', down: '切断 — 再接続を試みています' };
+const LIVE_TEXT = { wait: '接続中…', live: 'ライブ', demo: 'デモ', paused: '一時停止中', down: '切断 — 再接続を試みています' };
 
 function setLive(state) {
   $('#live').dataset.state = state;
   $('#liveText').textContent = LIVE_TEXT[state];
 }
 
+function runState() { return S.paused ? 'paused' : S.demo ? 'demo' : 'live'; }
+
 function updateHeader(snap) {
   const i = S.info || {};
-  $('#hostinfo').textContent = [
-    i.hostname,
-    i.wsl ? `WSL ${i.wsl}` : null,
-    `起動から ${fmt.dur(snap.uptime)}`,
-  ].filter(Boolean).join(' · ');
+  $('#hostinfo').textContent = S.demo
+    ? '架空のマシンのデータです · 手元で server.py を起動すると実データに切り替わります'
+    : [i.hostname, i.wsl ? `WSL ${i.wsl}` : null, `起動から ${fmt.dur(snap.uptime)}`].filter(Boolean).join(' · ');
 }
 
 function apply(snap, fresh = true) {
@@ -1543,26 +1552,71 @@ function apply(snap, fresh = true) {
   S.dirty = true;
 }
 
+function receive(snap) {
+  if (S.paused) { S.pending = snap; return; }
+  apply(snap);
+}
+
+/* データ源を切り替えるときは、前のデータ源の履歴と選択を捨てる */
+function resetData() {
+  hist.clear();
+  S.ema.clear();
+  S.snap = S.pending = null;
+  if (/^(proc|disk|nic):/.test(S.selected)) S.selected = 'cpu';
+  P.id = null;
+}
+
+function startDemo() {
+  if (S.demo) return;
+  resetData();
+  S.demo = createDemo();
+  S.info = S.demo.info;
+  drawRegions();
+  // チャートが空にならないよう、直近の履歴を先に作っておく
+  const now = Date.now() / 1000;
+  for (let i = HIST - 1; i > 0; i--) record(S.demo.next(now - i * interval()));
+  receive(S.demo.next(now));
+  S.demoTimer = setInterval(() => receive(S.demo.next()), interval() * 1000);
+  setLive(runState());
+}
+
+function stopDemo() {
+  clearInterval(S.demoTimer);
+  S.demo = null;
+  resetData();
+}
+
+let retryMs = 3000;
+
 function connect() {
-  const es = new EventSource('/events');
+  const es = new EventSource(`${SERVER}/events`);
+  let ok = false;
+  // 接続を待たせずにデモを始め、後からサーバーが見つかれば実データに切り替える
+  const fallback = setTimeout(startDemo, 1500);
   es.addEventListener('hello', e => {
+    ok = true;
+    retryMs = 3000;
+    clearTimeout(fallback);
+    if (S.demo) stopDemo();
     S.info = JSON.parse(e.data);
     drawRegions();
-    setLive(S.paused ? 'paused' : 'live');
+    setLive(runState());
   });
-  es.onmessage = e => {
-    const snap = JSON.parse(e.data);
-    if (S.paused) { S.pending = snap; return; }
-    apply(snap);
+  es.onmessage = e => receive(JSON.parse(e.data));
+  es.onerror = () => {
+    if (ok) { setLive('down'); return; }   // 一度繋がった後の切断は EventSource が自動で再接続する
+    es.close();
+    clearTimeout(fallback);
+    startDemo();
+    setTimeout(connect, retryMs);
+    retryMs = Math.min(retryMs * 2, 60000);
   };
-  es.onopen = () => setLive(S.paused ? 'paused' : 'live');
-  es.onerror = () => setLive('down');
 }
 
 function togglePause() {
   S.paused = !S.paused;
   $('#pauseBtn').textContent = S.paused ? '▶ 再開' : '⏸ 一時停止';
-  setLive(S.paused ? 'paused' : 'live');
+  setLive(runState());
   if (!S.paused && S.pending) { apply(S.pending); S.pending = null; }
 }
 
@@ -1620,7 +1674,8 @@ function init() {
   fit();
   drawRegions();
   requestAnimationFrame(frame);
-  connect();
+  if (PARAMS.has('demo')) startDemo();
+  else connect();
 }
 
 init();
