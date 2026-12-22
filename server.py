@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WSL Live Topology: WSL2 上の CPU / GPU / メモリ / ディスク / ネットワーク / プロセスの動きを
+"""WSL Aquarium: WSL2 上の CPU / GPU / メモリ / ディスク / ネットワーク / プロセスの動きを
 ブラウザでリアルタイムに可視化するローカルサーバー (標準ライブラリ + psutil)。
 
     python3 server.py --open        # 起動して Windows のブラウザで開く
@@ -488,7 +488,7 @@ def proc_detail(pid):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "WSLTopology/1.0"
+    server_version = "WSLAquarium/1.0"
     collector = None
     allow_origins = set()
 
@@ -596,7 +596,7 @@ def main():
     server.daemon_threads = True
 
     url = f"http://localhost:{args.port}/"
-    print(f"WSL Live Topology: {url}  (Ctrl+C で終了)")
+    print(f"WSL Aquarium: {url}  (Ctrl+C で終了)")
     if args.host not in ("127.0.0.1", "localhost"):
         print("注意: プロセス一覧やコマンドラインがネットワーク上の他の端末から見える状態です。")
     if args.open:
