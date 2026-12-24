@@ -14,6 +14,32 @@ python3 server.py --port 9000 --interval 0.5
 
 必要なもの: Python 3.8+ と `psutil`（`pip install psutil`）。GPU は `nvidia-smi` があれば自動で表示。
 
+## デスクトップ版（Windows）
+
+サーバーを手で起動しなくても、アプリを開くだけで使える版。起動すると WSL の中で `server.py` を自動で立ち上げ、
+ウィンドウを閉じると一緒に終了する（HTTP のポートは開かず、標準入出力でやり取りする）。
+
+```bash
+cd desktop
+npm install
+npm run dist     # → desktop/dist/WSL-Aquarium-Setup-<版>.exe
+```
+
+できた `WSL-Aquarium-Setup-*.exe` を Windows で実行するとインストールされ、スタートメニューとデスクトップに「WSL Aquarium」ができる。
+署名していないので、初回は SmartScreen の「Windows によって PC が保護されました」が出る（「詳細情報」→「実行」）。
+
+- ビルドには Windows 側の Node.js 22.12+ が要る。Linux の electron-builder はインストーラーを作るのに wine が要るので、
+  `npm run dist` はソースを `%LOCALAPPDATA%\wsl-aquarium-build` に写して Windows の Node.js でビルドする
+- WSL 側に要るものは Web 版と同じ（Python 3.8+ と `psutil`）。`python3` はターミナルで打つのと同じもの
+  （ログインシェルの PATH）を使うので、venv や pyenv に入れた `psutil` もそのまま使える
+- `npm start` で WSL の中（WSLg）でも動かせる（開発用。`static/` の変更をビルドせずに確かめられる）
+
+設定は Alt キーで出るメニューの「ファイル」から変える。
+
+- 「ディストリビューション」— どの WSL ディストリビューションを見るか
+- 「設定ファイルを開く」— `%APPDATA%\WSL Aquarium\settings.json`。`python` に Python のパス（空ならログインシェルの `python3`）、
+  `interval` に更新間隔（秒）を書ける。書き換えたら「バックエンドを再起動」（`Ctrl+Shift+R`）で反映される
+
 ## GitHub Pages 版
 
 https://yosuke1512.github.io/WSL-aquarium/
@@ -36,6 +62,8 @@ https://yosuke1512.github.io/WSL-aquarium/
 
 - `server.py` — psutil と `nvidia-smi dmon` で 1 秒ごとに集計し、Server-Sent Events で配信。`/api/proc?pid=` でプロセス詳細
 - `static/` — 依存ライブラリなしの HTML / CSS / JS（SVG で線、HTML でノード）。`demo.js` はサーバーに繋がらないときのデモデータ
+- `desktop/` — デスクトップ版（Electron）。`backend.js` が `wsl.exe` 経由で `server.py --stdio` を起動し、
+  1 行 1 JSON のスナップショットを `main.js` → `preload.js`（`window.aquarium`）→ `static/app.js` に渡す。画面は Web 版と同じ `static/`
 
 既定では `127.0.0.1` でのみ待ち受ける（WSL2 の localhost 転送で Windows 側から見える）。
 `--host 0.0.0.0` にするとプロセス一覧やコマンドラインが LAN から見えるので注意。

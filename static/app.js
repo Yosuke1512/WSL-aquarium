@@ -20,6 +20,8 @@ const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // ?server=http://localhost:9000 で接続先を変え、?demo で常にデモデータを表示する
 const PARAMS = new URLSearchParams(location.search);
 const SERVER = (PARAMS.get('server') ?? (location.protocol === 'http:' ? '' : 'http://localhost:8765')).replace(/\/+$/, '');
+// デスクトップ版 (desktop/preload.js) では、アプリが WSL の中で起動した server.py との橋渡しが用意される
+const DESKTOP = window.aquarium ?? null;
 
 /* ---------- ユーティリティ ---------- */
 
@@ -1460,7 +1462,9 @@ function renderProcDetail(box, pid) {
     const id = `proc:${pid}`;
     const req = S.demo
       ? Promise.resolve(S.demo.detail(pid)).then(d => d ?? Promise.reject(new Error('404')))
-      : fetch(`${SERVER}/api/proc?pid=${pid}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+      : DESKTOP
+        ? DESKTOP.procDetail(pid)
+        : fetch(`${SERVER}/api/proc?pid=${pid}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
     req
       .then(d => { if (P.id === id) { P.detail = d; drawProcDetail(box); } })
       .catch(() => { if (P.id === id) { P.detail = { gone: true }; drawProcDetail(box); } });
@@ -1520,7 +1524,10 @@ function drawProcDetail(box) {
 
 /* ---------- ヘッダー・接続 ---------- */
 
-const LIVE_TEXT = { wait: '接続中…', live: 'ライブ', demo: 'デモ', paused: '一時停止中', down: '切断 — 再接続を試みています' };
+const LIVE_TEXT = {
+  wait: '接続中…', live: 'ライブ', demo: 'デモ', paused: '一時停止中', down: '切断 — 再接続を試みています',
+  start: 'WSL を起動中…', error: '起動できません',
+};
 
 function setLive(state) {
   $('#live').dataset.state = state;
@@ -1613,6 +1620,46 @@ function connect() {
   };
 }
 
+/* デスクトップ版: アプリが起動した server.py から IPC でデータが届く。起動の進み具合やエラーも知らせてくる */
+function connectDesktop() {
+  showWaiting('WSL の中で server.py を起動しています…');
+  DESKTOP.onStatus(desktopStatus);
+  DESKTOP.onHello(info => {
+    S.info = info;
+    drawRegions();
+    setLive(runState());
+  });
+  DESKTOP.onSnapshot(receive);
+  DESKTOP.ready();
+}
+
+function desktopStatus(st) {
+  if (st.reset) resetData();   // ディストリビューションを切り替えた
+  if (st.state === 'live') return;   // 表示は hello と最初のスナップショットで切り替わる
+  setLive(st.state === 'starting' ? 'start' : st.state);
+  if (st.state === 'error') showDesktopError(st);
+  else if (!S.snap || st.reset) showWaiting(st.state === 'down' ? st.message : 'WSL の中で server.py を起動しています…');
+}
+
+function showWaiting(...content) {
+  const box = $('#waiting');
+  box.replaceChildren(...content);
+  box.classList.add('over');
+  box.classList.remove('hidden');
+}
+
+function showDesktopError(st) {
+  const box = el('div', 'wait-box');
+  const retry = el('button', 'btn', '再試行');
+  retry.type = 'button';
+  retry.addEventListener('click', () => DESKTOP.restart());
+  box.append(el('h2', null, 'WSL のバックエンドを起動できませんでした'), el('p', null, st.message));
+  if (st.detail) box.append(el('pre', 'mono', st.detail));
+  box.append(retry, el('p', 'muted', 'ディストリビューションの切り替えと設定ファイルは、Alt キーで出るメニューの「ファイル」にあります。'));
+  showWaiting(box);
+  retry.focus();
+}
+
 function togglePause() {
   S.paused = !S.paused;
   $('#pauseBtn').textContent = S.paused ? '▶ 再開' : '⏸ 一時停止';
@@ -1675,6 +1722,7 @@ function init() {
   drawRegions();
   requestAnimationFrame(frame);
   if (PARAMS.has('demo')) startDemo();
+  else if (DESKTOP) connectDesktop();
   else connect();
 }
 

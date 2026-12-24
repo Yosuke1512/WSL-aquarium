@@ -4,6 +4,10 @@ __pycache__/
 .venv/
 venv/
 
+# Desktop (Electron)
+node_modules/
+desktop/dist/
+
 # Editor / OS
 .vscode/
 .idea/

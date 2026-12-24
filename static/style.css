@@ -149,6 +149,8 @@ body {
 .live[data-state="paused"] .live-ico { background: var(--warn); border-radius: 2px; }
 .live[data-state="down"] .live-ico { background: var(--crit); border-radius: 2px; transform: rotate(45deg); }
 .live[data-state="demo"] .live-ico { background: var(--c-cpu); animation: pulse 2s ease-in-out infinite; }
+.live[data-state="start"] .live-ico { animation: pulse 1s ease-in-out infinite; }
+.live[data-state="error"] .live-ico { background: var(--crit); }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
 /* ===== レイアウト ===== */
@@ -166,6 +168,31 @@ body {
   font-size: 14px;
 }
 .waiting.hidden { display: none; }
+/* デスクトップ版: 起動中・エラーの表示 (古い図の上に重ねる) */
+.waiting.over { z-index: 20; padding: 24px; background: color-mix(in srgb, var(--page) 85%, transparent); }
+.wait-box {
+  max-width: 640px;
+  padding: 18px 22px 16px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.wait-box h2 { margin: 0 0 8px; font-size: 15px; }
+.wait-box p { margin: 0 0 12px; line-height: 1.6; }
+.wait-box p.muted { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.wait-box pre {
+  max-height: 220px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border-radius: 6px;
+}
 
 .panel {
   width: 400px;
@@ -440,6 +467,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .live[data-state="live"] .live-ico, .live[data-state="demo"] .live-ico { animation: none; }
+  .live[data-state="live"] .live-ico, .live[data-state="demo"] .live-ico, .live[data-state="start"] .live-ico { animation: none; }
   .bar > i, .seg, .node, .link .lane { transition: none; }
 }

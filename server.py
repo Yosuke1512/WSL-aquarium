@@ -3,6 +3,7 @@
 ブラウザでリアルタイムに可視化するローカルサーバー (標準ライブラリ + psutil)。
 
     python3 server.py --open        # 起動して Windows のブラウザで開く
+    python3 server.py --stdio       # デスクトップ版から起動される (HTTP を使わず標準入出力でやり取りする)
 """
 
 import argparse
@@ -14,6 +15,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -254,7 +256,7 @@ class Collector:
                     self.seq += 1
                     self.cond.notify_all()
             except Exception as exc:  # 1 回の収集失敗でループを止めない
-                print(f"[collector] {exc!r}")
+                print(f"[collector] {exc!r}", file=sys.stderr)
             time.sleep(max(0.05, self.interval - (time.monotonic() - started)))
 
     def _rates(self, key, now, counters):
@@ -565,6 +567,50 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
 
+def serve_stdio(collector):
+    """デスクトップ版用: 標準出力に 1 行 1 JSON でスナップショットを流し、標準入力の要求に答える。
+
+    出力: {"type":"hello","data":{...}} / {"type":"snap","data":{...}} / {"type":"reply","id":n,"data"|"error":...}
+    入力: {"id":n,"op":"proc","pid":p}
+    標準入力が閉じたら (アプリが終了したら) 戻る。
+    """
+    out = sys.stdout.buffer
+    lock = threading.Lock()
+
+    def send(line):
+        try:
+            with lock:
+                out.write(line + b"\n")
+                out.flush()
+        except (BrokenPipeError, ValueError):
+            os._exit(0)
+
+    def stream():
+        c = collector
+        seq = -1
+        while True:
+            with c.cond:
+                c.cond.wait_for(lambda: c.seq != seq and c.payload)
+                seq, payload = c.seq, c.payload
+            send(b'{"type":"snap","data":' + payload + b"}")
+
+    send(json.dumps({"type": "hello", "data": collector.info}).encode())
+    threading.Thread(target=stream, daemon=True).start()
+    for line in sys.stdin.buffer:
+        try:
+            req = json.loads(line)
+            rid = req.get("id")
+        except (ValueError, AttributeError):
+            continue
+        try:
+            if req.get("op") != "proc":
+                raise ValueError("unknown op")
+            reply = {"type": "reply", "id": rid, "data": proc_detail(int(req.get("pid")))}
+        except (TypeError, ValueError, psutil.Error):
+            reply = {"type": "reply", "id": rid, "error": "not found"}
+        send(json.dumps(reply).encode())
+
+
 def open_browser(url):
     """WSL からは Windows 側の既定ブラウザで開く。"""
     if shutil.which("wslview"):
@@ -584,9 +630,18 @@ def main():
     ap.add_argument("--open", action="store_true", help="起動後に Windows のブラウザで開く")
     ap.add_argument("--allow-origin", action="append", metavar="ORIGIN",
                     help=f"このオリジンのページからの接続を許可する (複数指定可、既定: {PAGES_ORIGIN})")
+    ap.add_argument("--stdio", action="store_true",
+                    help="HTTP サーバーを立てず、標準入出力でデスクトップ版とやり取りする")
     args = ap.parse_args()
 
     gpu = GpuMonitor(args.interval)
+    if args.stdio:
+        try:
+            serve_stdio(Collector(args.interval, gpu))
+        except KeyboardInterrupt:
+            pass
+        gpu.stop()
+        os._exit(0)   # 収集スレッドの終わりを待たずに終了する
     Handler.collector = Collector(args.interval, gpu)
     Handler.allow_origins = set(args.allow_origin or [PAGES_ORIGIN])
     try:
