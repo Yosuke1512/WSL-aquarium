@@ -1,0 +1,52 @@
+# v* のタグを push すると、デスクトップ版 (Windows) のインストーラーをビルドして GitHub Releases に公開する。
+# Actions の画面から手動で実行したときは、リリースは作らずにインストーラーを Artifacts に置く (ビルドの確認用)。
+name: Release desktop app
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: タグと desktop/package.json の version が揃っているか確かめる
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::タグ ($GITHUB_REF_NAME) と desktop/package.json の version ($version) が違います"
+            exit 1
+          fi
+
+      - run: npm ci --no-audit --no-fund
+      - run: npx electron-builder --win --publish never
+
+      - name: インストーラーを Artifacts に置く (手動実行のとき)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: WSL-Aquarium-Setup
+          path: desktop/dist/WSL-Aquarium-Setup-*.exe
+          retention-days: 7
+
+      - name: GitHub Releases に公開する
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/WSL-Aquarium-Setup-*.exe \
+            --title "WSL Aquarium $GITHUB_REF_NAME" --generate-notes
